@@ -1,0 +1,9 @@
+name = "ally-chat"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GH_OWNER = "young2333333"
+GH_REPO = "ally-chat"
+GH_PATH = "messages.json"
+ALLOWED_ORIGIN = "https://young2333333.github.io"

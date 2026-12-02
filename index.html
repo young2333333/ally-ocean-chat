@@ -105,6 +105,7 @@
     <h1>夜话</h1>
     <div class="tools">
       <button class="link" id="refresh" type="button">刷新</button>
+      <button class="link" id="retoken" type="button">换令牌</button>
       <button class="link" id="reset" type="button">换身份</button>
     </div>
   </header>
@@ -116,13 +117,13 @@
   </form>
 </div>
 
-<div class="gate" id="gatePass">
-  <form class="card" id="passForm">
+<div class="gate" id="gateToken">
+  <form class="card" id="tokenForm">
     <h2>夜话</h2>
-    <p>请输入口令</p>
-    <input id="passInput" type="password" autocomplete="off" autocapitalize="off">
+    <p>请输入令牌</p>
+    <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button class="go" type="submit" style="width:100%">进入</button>
-    <div class="err" id="passErr"></div>
+    <div class="err" id="tokenErr"></div>
   </form>
 </div>
 
@@ -137,31 +138,111 @@
 </div>
 
 <script>
-const API = "https://ally-ocean-chat.young2333333.workers.dev";
+const GH = "https://api.github.com/repos/young2333333/ally-ocean-chat/contents/messages.json";
+const NAMES = ["Ocean", "Ally"];
+const MAX_TEXT = 1000;
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
   del: (k) => { try { localStorage.removeItem(k); } catch (e) {} },
 };
-let pass = store.get("chat_pass") || "";
+store.del("chat_pass");
+let token = store.get("chat_token") || "";
 let me = store.get("chat_name") || "";
 if (me === "Steven") { me = "Ocean"; store.set("chat_name", me); }
 let lastKey = "";
 let busy = false;
+let etag = null;
+let sha = null;
+let cached = [];
 
 function gates() {
-  $("gatePass").classList.toggle("on", !pass);
-  $("gateName").classList.toggle("on", !!pass && !me);
+  $("gateToken").classList.toggle("on", !token);
+  $("gateName").classList.toggle("on", !!token && !me);
 }
 
-async function call(path, opts) {
-  const r = await fetch(API + path, Object.assign({ headers: { "x-passphrase": pass, "content-type": "application/json" } }, opts));
-  let j = {};
-  try { j = await r.json(); } catch (e) {}
-  if (r.status === 401) { pass = ""; store.del("chat_pass"); gates(); throw new Error("auth"); }
-  if (!r.ok) throw new Error(j.error || String(r.status));
-  return j;
+function clearToken(errText) {
+  token = "";
+  store.del("chat_token");
+  etag = null;
+  sha = null;
+  if (errText) $("tokenErr").textContent = errText;
+  gates();
+}
+
+function b64decode(s) {
+  const bin = atob(String(s).replace(/\n/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+function b64encode(s) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+function parseList(raw) {
+  let list = [];
+  try {
+    list = JSON.parse(raw);
+    if (!Array.isArray(list)) list = [];
+  } catch (e) { list = []; }
+  return list.map((m) => (m && m.n === "Steven" ? Object.assign({}, m, { n: "Ocean" }) : m));
+}
+
+function ghHeaders(extra) {
+  const h = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + token,
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  if (extra) Object.assign(h, extra);
+  return h;
+}
+
+function tokenError(status) {
+  if (status === 401) return "auth";
+  if (status === 403 || status === 404) return "perm";
+  return "net";
+}
+
+async function readMessages(force) {
+  const headers = ghHeaders();
+  if (!force && etag) headers["If-None-Match"] = etag;
+  const r = await fetch(GH, { headers });
+  if (r.status === 304) return cached;
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error(tokenError(r.status));
+  if (!r.ok) throw new Error("net");
+  const j = await r.json();
+  etag = r.headers.get("ETag") || r.headers.get("etag");
+  sha = j.sha;
+  cached = parseList(b64decode(j.content || ""));
+  return cached;
+}
+
+async function writeMessages(list, message) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0 || !sha) await readMessages(true);
+    const r = await fetch(GH, {
+      method: "PUT",
+      headers: ghHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        message: message,
+        content: b64encode(JSON.stringify(list, null, 1) + "\n"),
+        sha: sha,
+      }),
+    });
+    if (r.ok) {
+      const j = await r.json();
+      sha = j.content && j.content.sha;
+      etag = null;
+      cached = list;
+      return list;
+    }
+    if (r.status === 409 || r.status === 422) { sha = null; etag = null; continue; }
+    throw new Error(tokenError(r.status));
+  }
+  throw new Error("net");
 }
 
 function fmt(iso) {
@@ -196,26 +277,46 @@ function render(msgs) {
   if (nearBottom || key.endsWith(":" + msgs.length)) box.scrollTop = box.scrollHeight;
 }
 
+function onTokenFail(err) {
+  if (err.message === "auth") clearToken("令牌无效");
+  else if (err.message === "perm") clearToken("令牌没有写入权限");
+  else $("status").textContent = "连接不上，稍后再试";
+}
+
 async function load() {
-  if (!pass || !me || busy) return;
+  if (!token || !me || busy) return;
   busy = true;
-  try { const j = await call("/messages"); render(j.messages); $("status").textContent = ""; }
-  catch (e) { if (e.message !== "auth") $("status").textContent = "连接不上，稍后再试"; }
+  try { render(await readMessages(false)); $("status").textContent = ""; }
+  catch (e) { if (e.message === "auth" || e.message === "perm") onTokenFail(e); else $("status").textContent = "连接不上，稍后再试"; }
   busy = false;
 }
 
-$("passForm").addEventListener("submit", async (e) => {
+$("tokenForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const v = $("passInput").value.trim();
+  const v = $("tokenInput").value.trim();
   if (!v) return;
-  pass = v; $("passErr").textContent = "";
-  try { await call("/messages"); store.set("chat_pass", v); $("passInput").value = ""; gates(); load(); }
-  catch (er) { if (er.message === "auth") { $("passErr").textContent = "口令不对"; } else { pass = ""; $("passErr").textContent = "连接不上，稍后再试"; } gates(); }
+  token = v;
+  $("tokenErr").textContent = "";
+  $("status").textContent = "";
+  try {
+    await readMessages(true);
+    store.set("chat_token", v);
+    $("tokenInput").value = "";
+    gates();
+    load();
+  } catch (er) {
+    token = "";
+    if (er.message === "auth") $("tokenErr").textContent = "令牌无效";
+    else if (er.message === "perm") $("tokenErr").textContent = "令牌没有写入权限";
+    else $("tokenErr").textContent = "连接不上，稍后再试";
+    gates();
+  }
 });
 document.querySelectorAll("[data-name]").forEach((b) => b.addEventListener("click", () => {
   me = b.dataset.name; store.set("chat_name", me); lastKey = ""; gates(); load();
 }));
 $("reset").addEventListener("click", () => { me = ""; store.del("chat_name"); lastKey = ""; gates(); });
+$("retoken").addEventListener("click", () => { clearToken(""); $("tokenInput").value = ""; $("tokenInput").focus(); });
 $("refresh").addEventListener("click", () => { busy = false; load(); });
 
 const ta = $("text");
@@ -226,19 +327,23 @@ ta.addEventListener("keydown", (e) => {
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = ta.value.trim();
-  if (!text || !me) return;
+  if (!text || !me || !NAMES.includes(me)) return;
+  if (text.length > MAX_TEXT) { $("status").textContent = "字数太多了"; return; }
   $("sendBtn").disabled = true;
+  const msg = { id: crypto.randomUUID().slice(0, 8), n: me, x: text, t: new Date().toISOString() };
   try {
-    const j = await call("/send", { method: "POST", body: JSON.stringify({ name: me, text }) });
-    ta.value = ""; ta.style.height = "auto"; $("status").textContent = ""; render(j.messages);
-  } catch (er) { if (er.message !== "auth") $("status").textContent = er.message === "slow down" ? "发得太快了" : "没发出去，再试一次"; }
+    const list = await writeMessages(cached.concat([msg]), "chat " + msg.t);
+    ta.value = ""; ta.style.height = "auto"; $("status").textContent = ""; render(list);
+  } catch (er) {
+    if (er.message === "auth" || er.message === "perm") onTokenFail(er);
+    else $("status").textContent = "没发出去，再试一次";
+  }
   $("sendBtn").disabled = false; ta.focus();
 });
 
-setInterval(() => { if (!document.hidden) load(); }, 5000);
+setInterval(() => { if (!document.hidden) load(); }, 12000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 
-// faint stars
 (function () {
   const c = $("stars"), x = c.getContext("2d"); let S = [];
   function size() {

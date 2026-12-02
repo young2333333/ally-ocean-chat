@@ -1,6 +1,7 @@
 name = "ally-chat"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
+account_id = "2a12441f8a356430bbc5a841c0db23a5"
 
 [vars]
 GH_OWNER = "young2333333"

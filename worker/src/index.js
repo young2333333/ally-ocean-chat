@@ -3,7 +3,7 @@
 
 const MAX_TEXT = 1000;
 const MAX_KEEP = 3000;
-const NAMES = ["Steven", "Ally"];
+const NAMES = ["Ocean", "Ally"];
 
 let cache = { etag: null, list: null, sha: null, at: 0 };
 const fails = new Map(); // ip -> [timestamps]
@@ -54,7 +54,7 @@ function ghHeaders(env) {
   return {
     Authorization: `Bearer ${env.GH_TOKEN}`,
     Accept: "application/vnd.github+json",
-    "User-Agent": "ally-chat-worker",
+    "User-Agent": "ally-ocean-chat-worker",
     "X-GitHub-Api-Version": "2022-11-28",
   };
 }
@@ -84,6 +84,7 @@ async function load(env, force) {
   } catch (e) {
     list = [];
   }
+  list = list.map((m) => (m && m.n === "Steven" ? { ...m, n: "Ocean" } : m));
   cache = { etag: r.headers.get("etag"), list, sha: j.sha, at: Date.now() };
   return cache;
 }
@@ -139,7 +140,8 @@ export default {
         } catch (e) {
           return json(env, { error: "bad json" }, 400);
         }
-        const name = b && b.name;
+        let name = b && b.name;
+        if (name === "Steven") name = "Ocean";
         const text = typeof (b && b.text) === "string" ? b.text.trim() : "";
         if (!NAMES.includes(name)) return json(env, { error: "bad name" }, 400);
         if (!text) return json(env, { error: "empty" }, 400);

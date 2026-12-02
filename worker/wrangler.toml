@@ -1,10 +1,10 @@
-name = "ally-chat"
+name = "ally-ocean-chat"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 account_id = "2a12441f8a356430bbc5a841c0db23a5"
 
 [vars]
 GH_OWNER = "young2333333"
-GH_REPO = "ally-chat"
+GH_REPO = "ally-ocean-chat"
 GH_PATH = "messages.json"
 ALLOWED_ORIGIN = "https://young2333333.github.io"

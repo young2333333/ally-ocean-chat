@@ -130,14 +130,14 @@
   <div class="card">
     <h2>你是</h2>
     <div class="names">
-      <button class="go" data-name="Steven" type="button">Steven</button>
+      <button class="go" data-name="Ocean" type="button">Ocean</button>
       <button class="go" data-name="Ally" type="button">Ally</button>
     </div>
   </div>
 </div>
 
 <script>
-const API = "https://ally-chat.young2333333.workers.dev";
+const API = "https://ally-ocean-chat.young2333333.workers.dev";
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -146,6 +146,7 @@ const store = {
 };
 let pass = store.get("chat_pass") || "";
 let me = store.get("chat_name") || "";
+if (me === "Steven") { me = "Ocean"; store.set("chat_name", me); }
 let lastKey = "";
 let busy = false;
 

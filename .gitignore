@@ -1,3 +1,7 @@
 node_modules
 .wrangler
 .dev.vars
+*.log
+*.pid
+forward-8976.py
+wrangler-login*
